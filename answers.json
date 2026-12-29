@@ -1,0 +1,72 @@
+{
+  "fees": {
+    "words": ["fee", "fees", "fess", "cost", "price", "charges", "kharcha", "kitna paisa", "kitne paise", "how much", "फीस"],
+    "en": null, "hi": null
+  },
+  "discounts": {
+    "words": ["discount", "scholarship", "concession", "emi", "instalment*", "installment*", "kist"],
+    "en": null, "hi": null
+  },
+  "hostel facilities": {
+    "words": ["hostel", "hostal", "pg", "accommodation", "rehne", "हॉस्टल"],
+    "en": null, "hi": null
+  },
+  "demo classes": {
+    "words": ["demo", "trial class", "free class", "डेमो"],
+    "en": null, "hi": null
+  },
+  "class timings": {
+    "words": ["timing", "timings", "schedule", "weekend", "kitne baje class", "class kitne baje"],
+    "en": null, "hi": null
+  },
+  "address and directions": {
+    "words": ["address", "location", "where is", "where are", "kahan hai", "kaha hai", "kahan par", "पता"],
+    "en": null, "hi": null
+  },
+  "online classes": {
+    "words": ["online", "live class", "recorded"],
+    "en": null, "hi": null
+  },
+  "centre facilities": {
+    "words": ["parking", "library", "laptop", "wheelchair", "lift", "canteen", "food", "bus", "transport", "wifi", "uniform"],
+    "en": null, "hi": null
+  },
+  "books and tests": {
+    "words": ["books", "study material", "syllabus", "test series", "mock test", "mock tests"],
+    "en": null, "hi": null
+  },
+  "batch dates": {
+    "words": ["batch", "batches", "start date", "starting date", "classes kab", "class kab", "kab shuru", "kab start", "kab se shuru", "when do classes", "when does the class", "बैच"],
+    "en": "The next batch starts in January. {owner} will confirm the exact date.",
+    "hi": "Agla batch January mein shuru hoga. Exact date {owner} confirm karenge."
+  },
+  "choosing a course": {
+    "words": ["which course", "what course", "best course", "right course", "kaunsa", "konsa", "kaun sa", "which is better", "suggest", "confused"],
+    "counsellor": true,
+    "en": "{owner} will help you choose, based on your class and your goal. You do not have to decide now.",
+    "hi": "{owner} aapki class aur goal dekhkar sahi course chunne mein madad karenge. Abhi decide karna zaroori nahi."
+  },
+  "guarantee": {
+    "words": ["guarantee", "guaranteed", "pakka", "100 selection", "will i get", "will i crack", "will i clear", "rank milegi", "selection hoga"],
+    "counsellor": true,
+    "en": "Nobody can honestly promise a rank or a seat, so we do not.",
+    "hi": "Rank ya seat ka vaada koi imaandaari se nahi kar sakta, isliye hum bhi nahi karte."
+  },
+  "payment": {
+    "words": ["pay", "payment", "upi", "gpay", "google pay", "phonepe", "paytm", "bank details", "account number", "qr code", "paise bhej*"],
+    "counsellor": true,
+    "en": "I never take payments or bank details. Please do not send money to anyone through this chat. {owner} will explain when you are ready.",
+    "hi": "Main payment ya bank details nahi leta. Is chat se kisi ko paise mat bhejiye. Aap jab chahein, {owner} samjha denge."
+  },
+  "who is this": {
+    "words": ["bot", "robot", "machine", "are you human", "are you real", "are you ai", "who is this", "who are you", "kaun ho", "ye kaun", "yeh kaun", "kaun bol*", "aap kaun", "insaan"],
+    "en": "I am an automatic assistant, not a person. {owner} is a counsellor here and can help you.",
+    "hi": "Main automatic assistant hoon, insaan nahi. {owner} yahan counsellor hain aur aapki madad karenge."
+  },
+  "waiting for a call": {
+    "words": ["nobody called", "no one called", "nobody has called", "no one has called", "didnt call", "call nahi aay*", "call nahi aaya", "koi call nahi", "no call yet", "no call from", "no call till", "still no call", "got no call", "didnt get a call", "no reply", "reply nahi", "still waiting", "waiting for your", "waiting for a call", "wait kar*", "kab call", "call kab", "call kyu*", "call nahi karte", "call nahi kiya", "phone nahi utha*"],
+    "counsellor": true,
+    "en": "I am sorry you had to wait. I have moved you up {owner}'s list.",
+    "hi": "Intezaar ke liye maaf kijiye. Maine aapko {owner} ki list mein upar kar diya hai."
+  }
+}

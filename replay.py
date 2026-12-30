@@ -43,15 +43,13 @@ def first_calls(desk):
                         " (SELECT min(called_at) FROM calls WHERE student_id = s.id) AS called_at"
                         " FROM students s JOIN enquiries e ON e.student_id = s.id GROUP BY s.id")
     in_hours = [s for s in students if is_open(when(s["enquired_at"]))]
-
-    def soon(group):
-        return sum(bool(s["called_at"]) and when(s["called_at"]) - when(s["enquired_at"]) < timedelta(hours=1) for s in group) / len(group)
-
+    soon = [s for s in students if s["called_at"] and when(s["called_at"]) - when(s["enquired_at"]) < timedelta(hours=1)]
+    soon_in_hours = [s for s in soon if is_open(when(s["enquired_at"]))]
     never = [s["centre"] for s in students if not s["called_at"] and s["contact"] == "call"]
     return {
         "calls made": desk.one("SELECT count(*) FROM calls")[0],
-        "called within an hour": f"{soon(students):.0%}",
-        "called within an hour, if they enquired in working hours": f"{soon(in_hours):.0%}",
+        "called within an hour": f"{len(soon) / len(students):.0%}",
+        "called within an hour, if they enquired in working hours": f"{len(soon_in_hours) / len(in_hours):.0%}",
         "never called, without those who said do not call": len(never),
         "of these, at Riverside": never.count("Riverside"),
     }

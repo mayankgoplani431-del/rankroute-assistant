@@ -33,7 +33,7 @@ ASK_FIRST = "The student does not want some calls. Read the last message and wri
 WROTE = "We wrote to the student about calls. Wait a day for the answer"
 
 # RankRoute says a form is the student's own message. So these two are answers: they are not among the
-# three, and they may go at night if the student has just written.
+# three. At night we may answer only a student who has just written.
 ANSWERS_TO_A_FORM = ("hello", "hello_again")
 JUST_WROTE = timedelta(hours=1)
 
@@ -109,7 +109,6 @@ class Desk:
 
     def connect(self, folder):
         """Line up the rows of the three files, so each one arrives when it really happened."""
-        known = {row["id"] for row in self.all("SELECT id FROM enquiries")}
         for kind, name, date_column in (("enquiry", "enquiries", "created_at"), ("call", "calls", "called_at"),
                                         ("admission", "admissions", "admitted_at")):
             with open(Path(folder) / f"{name}.csv", encoding="utf-8-sig", newline="") as f:
@@ -117,8 +116,6 @@ class Desk:
             for row in rows:
                 if kind == "enquiry":
                     self.add_counsellor(row["assigned_to"].strip(), row["centre"].strip())
-                    if row["enquiry_id"] in known:
-                        continue
                 try:
                     at = when(row[date_column])
                 except ValueError:
@@ -184,9 +181,13 @@ class Desk:
         centre, course, note = row["centre"].strip(), row["course"].strip() or "our courses", row["note"].strip()[:1000]
         if not self.one("SELECT 1 FROM counsellors WHERE centre = ?", centre):
             raise ValueError(f"There is no centre called '{centre}'")
-        repeated = self.one("SELECT student_id FROM enquiries WHERE id = ?", row["enquiry_id"])
-        if repeated:
-            return repeated["student_id"]  # the system sometimes writes the same enquiry twice
+        if not row["enquiry_id"].strip():
+            raise ValueError("The enquiry_id is missing")
+        seen = self.one("SELECT s.* FROM enquiries e JOIN students s ON s.id = e.student_id WHERE e.id = ?", row["enquiry_id"])
+        if seen:
+            if (seen["phone"], seen["first_name"]) != (phone, first_name):
+                raise ValueError("Another student already has this enquiry_id")
+            return seen["id"]  # the system sometimes writes the same enquiry twice
 
         known = self.one("SELECT * FROM students WHERE phone = ? AND first_name = ?", phone, first_name)
         if known:  # the same student again: keep the conversation and the counsellor
@@ -236,8 +237,9 @@ class Desk:
     # ---------- messages RankRoute starts ----------
 
     def _queue(self, student_id, kind, text="", due=None, who="assistant"):
-        self.db.execute("INSERT INTO messages (student_id, who, kind, text, started, due) VALUES (?, ?, ?, ?, 1, ?)",
-                        (student_id, who, kind, text, stamp(due or self.now)))
+        started = kind not in ANSWERS_TO_A_FORM
+        self.db.execute("INSERT INTO messages (student_id, who, kind, text, started, due) VALUES (?, ?, ?, ?, ?, ?)",
+                        (student_id, who, kind, text, started, stamp(due or self.now)))
 
     def _send_due(self, to):
         """The only place where a message RankRoute starts is sent."""
@@ -246,17 +248,22 @@ class Desk:
             if not m:
                 return
             at, s = when(m["due"]), self.student(m["student_id"])
-            answer = m["kind"] in ANSWERS_TO_A_FORM
-            just_wrote = at - when(s["enquired_at"]) < JUST_WROTE  # not so if the row reached us late
+            may_go_at_night = m["kind"] in ANSWERS_TO_A_FORM and self._just_wrote(s, at)
             if self._why_not(s, m["kind"]):
                 self.db.execute("DELETE FROM messages WHERE id = ?", (m["id"],))
-            elif is_quiet(at) and not (answer and just_wrote):
+            elif is_quiet(at) and not may_go_at_night:
                 self.db.execute("UPDATE messages SET due = ? WHERE id = ?", (stamp(next_allowed(at)), m["id"]))
             else:
-                self.db.execute("UPDATE messages SET sent_at = ?, text = ?, started = ? WHERE id = ?",
-                                (stamp(at), m["text"] or self._compose(s, m["kind"]), not answer, m["id"]))
+                self.db.execute("UPDATE messages SET sent_at = ?, text = ? WHERE id = ?",
+                                (stamp(at), m["text"] or self._compose(s, m["kind"]), m["id"]))
                 if m["kind"] == "hello":
                     self._queue(s["id"], "reminder", due=at + REMIND_AFTER)
+
+    def _just_wrote(self, s, at):
+        """True if the student sent a form or a message in the last hour."""
+        chat = self.one("SELECT max(sent_at) AS at FROM messages WHERE student_id = ? AND who = 'student'", s["id"])["at"]
+        last = max(when(s["enquired_at"]), when(chat or s["enquired_at"]))
+        return at - last < JUST_WROTE
 
     def _why_not(self, s, kind):
         """Why this message must not be sent, or "" if it may."""
@@ -367,7 +374,7 @@ class Desk:
             return dict(call_at=stamp(next_open(self.now + RETRY_AFTER)), hold=BUSY)
         if m.speak_to and s["hold"] == CHOSE:
             return {}  # "call my father" changes whom we call, not when
-        if m.wants_call or self._needs_person(m) and not s["hold"]:  # they are at their phone now
+        if m.wants_call or (self._needs_person(m) and not s["hold"]):  # they are at their phone now
             return dict(call_at=stamp(next_open(self.now)), hold="", call_after="")
         return {}
 
@@ -390,17 +397,21 @@ class Desk:
             return self._danger(s, "danger")
         if s["urgent"]:
             return self._danger(s, "danger_again")
-        if m.ending:
+        if m.ending or (s["stopped"] and m.no_call):
             return self._say(s, "goodbye")
 
         parts, samples, unknown = [], [], []
         for topic in m.topics:
             answer = self.answers[topic]
             sentence = answer["hi" if s["hindi"] else "en"]
-            if sentence:
-                (samples if answer.get("sample") else parts).append(fill(sentence, owner=s["owner"], course=s["course"]))
-            else:
+            if not sentence:
                 unknown.append(topic)
+                continue
+            sentence = fill(sentence, owner=s["owner"], course=s["course"])
+            if answer.get("sample"):
+                samples.append(sentence)
+            else:
+                parts.append(sentence)
         if samples:  # a sample never goes out without saying so
             parts.append(self._say(s, "sample", facts=" ".join(samples)))
         if unknown:
@@ -421,7 +432,7 @@ class Desk:
         if m.time == CLOSED:
             self.update(s["id"], asked=f"{s['asked']},time")
             return [*parts, self._say(s, "time_closed")]
-        if m.no_call or m.time and s["contact"] == "write":
+        if m.no_call or (m.time and s["contact"] == "write"):
             parts.append(self._say(s, "will_write"))
         elif m.wants_call or m.time:
             parts.append(self._say(s, "will_call", who=self._who(s), time=self._call_time(s)))
@@ -509,6 +520,8 @@ class Desk:
         if not text:
             raise ValueError("Please write a message first")
         if s["waiting"]:
+            if is_quiet(self.now) and not s["urgent"] and not self._just_wrote(s, self.now):
+                raise ValueError("Not sent. The student wrote more than an hour ago. Please answer after 8 am")
             self._log(student_id, "counsellor", text)
         else:
             reason = self._why_not(s, "counsellor")
@@ -583,10 +596,14 @@ class Desk:
                                                " WHERE s.status = 'open' AND s.centre = ? AND c.called_at >= s.enquired_at", centre)}
 
         def order(s):
-            expecting_us = s["waiting"] or s["hold"] and when(s["call_at"]).date() == self.now.date()
-            first_come = s["call_at"] if expecting_us else ""
-            newest_first = -when(s["enquired_at"]).timestamp()
-            return not s["urgent"], self.contact_at(s), not expecting_us, first_come, s["id"] in tried, newest_first
+            time_is_today = s["hold"] and when(s["call_at"]).date() == self.now.date()
+            expecting_us = s["waiting"] or time_is_today
+            return (not s["urgent"],                             # False comes before True, so urgent is first
+                    self.contact_at(s),                          # then those we may contact now
+                    not expecting_us,                            # then those waiting for us,
+                    s["call_at"] if expecting_us else "",        # the longest wait first
+                    s["id"] in tried,                            # then a first call before a second try
+                    -when(s["enquired_at"]).timestamp())         # and the newest first
 
         return sorted(self.all("SELECT * FROM students WHERE status = 'open' AND centre = ?", centre), key=order)
 

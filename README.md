@@ -92,14 +92,16 @@ I built the first one because it helps the most students. It has to hand each st
 
 **Counsellor time.** The plan starts from today's work: about 8 calls and 24 minutes of talking a day for each counsellor. I assume 20 minutes more: one or two extra calls, and up to five written replies of about 3 minutes. They also have to open the list several times a day. Nobody has measured the rest of their day, so check this in the first week.
 
-**Another centre.** I suggest this only for Riverside, and only until somebody replaces Thomas. Riverside has two counsellors for 390 enquiries, while the other centres have three for about 420. A counsellor from another centre could call the Riverside students who have waited more than a day. I have not built this, because RankRoute should agree first.
+**Another centre.** I suggest this only for Riverside. RankRoute will not hire more counsellors, so I do not count on a replacement for Thomas. Riverside has two counsellors for 390 enquiries, while the other centres have three for about 420, and most students who are still missed are there. One counsellor from Civil Lines or Model Town could call the Riverside students who have waited more than a day. I have not built this, because RankRoute should agree first.
 
 Other assumptions:
 
+- "Just written" means in the last hour. After that, a counsellor's answer at night also waits, and the app says so. A student in danger can always be answered.
+- If a student does not write back, the assistant sends one reminder after 24 hours.
 - One student is one phone number and one first name. 74 phone numbers have two first names, and I treat them as brothers and sisters.
 - The limit of three messages is shared if a student enquires twice. This is stricter than the rule. A second form within a day gets no second automatic reply, but its question goes to the counsellor.
 - After STOP, a new form alone does not start contact again. The page tells the student to write "please call me" if they want us back.
-- "Please call after 6 pm" is the most common note (144 enquiries). I read it as a lasting wish, so after a missed call we try again after 6 pm the next working day.
+- "Please call after 6 pm" is the most common note (144 enquiries). I read it as a lasting wish, so after a missed call we try again after 6 pm the next working day. On a Sunday it means Monday after 6 pm.
 - "Don't call me today" and "don't call till Monday" move the call. "Don't call me" stops calls. If a "no" is hard to place, such as "don't call my father", we do not call until the counsellor has written, and then we wait a day for the answer. The counsellor's notes no longer say to speak to the father.
 - If the student wants a time when we are closed, such as "after 9 pm", we ask for another time and wait one day for the answer.
 - Counsellors call only from 10 am to 7 pm, Monday to Saturday. After a missed call we wait two hours, unless the student writes to us or sends the form again, because then they are at their phone. In the data pack the shortest gap was three hours.
@@ -122,10 +124,10 @@ Other assumptions:
 | It promises a rank, takes money or pretends to be a person | `test_no_promises_no_payments_no_pretending` |
 | Messages or calls continue after STOP, or start again because of a repeated form | `test_stop_means_stop`, `test_asking_for_a_call_after_stop_brings_them_back` |
 | An ordinary question is taken as STOP and the student is lost | `test_an_ordinary_message_never_ends_the_conversation` |
-| We start messages between 9 pm and 8 am | `test_a_night_enquiry_is_answered_at_night_but_our_own_messages_wait_for_8am`, `test_an_enquiry_that_reaches_us_late_at_night_waits_for_8am`, `test_the_whole_data_pack` |
+| We start messages between 9 pm and 8 am | `test_a_night_enquiry_is_answered_at_night_but_our_own_messages_wait_for_8am`, `test_an_enquiry_that_reaches_us_late_at_night_waits_for_8am`, `test_a_late_answer_waits_for_8am_unless_the_student_is_in_danger`, `test_the_whole_data_pack` |
 | More than three messages | `test_never_more_than_three_messages_even_if_they_enquire_again` |
-| Someone who asked us not to call is called | `test_do_not_call_is_kept_until_they_ask_for_a_call`, `test_a_no_we_cannot_place_stops_calls_until_a_person_has_asked` |
-| The wrong parent is called, or at the wrong time | `test_the_right_person_at_the_right_time`, `test_a_parent_they_no_longer_want_is_not_called`, `test_nobody_calls_before_the_time_they_chose`, `test_not_today_means_not_today`, `test_nobody_calls_when_the_centre_is_closed`, `test_a_time_when_nobody_works_is_not_promised` |
+| Someone who asked us not to call is called | `test_do_not_call`, `test_do_not_call_is_kept_until_they_ask_for_a_call`, `test_a_no_we_cannot_place_stops_calls_until_a_person_has_asked` |
+| The wrong parent is called, or at the wrong time | `test_the_right_person_at_the_right_time`, `test_a_parent_they_no_longer_want_is_not_called`, `test_nobody_calls_before_the_time_they_chose`, `test_not_today_means_not_today`, `test_nobody_calls_when_the_centre_is_closed`, `test_a_time_when_nobody_works_is_not_promised`, `test_a_date_it_does_not_work_out_goes_to_a_person` |
 | Two counsellors call the same student | `test_a_second_enquiry_joins_the_first` |
 | We call again and again after a missed call | `test_what_happens_after_each_call` |
 | One child's STOP also stops messages to the brother or sister | `test_a_brother_and_sister_on_one_phone_stay_separate` |
@@ -133,7 +135,7 @@ Other assumptions:
 | A student who has joined still gets messages | `test_a_student_who_joined_is_left_in_peace` |
 | A student is missing from the counsellors' list | `test_the_app_opens_on_the_data_pack_and_remembers_after_a_restart` |
 | A simple question about parking gets a worrying reply | `test_an_everyday_question_gets_a_plain_reply` |
-| One bad row stops everything | `test_messy_rows_are_set_aside_with_a_reason_and_the_rest_carry_on` |
+| One bad row stops everything, or disappears without a reason | `test_messy_rows_are_set_aside_with_a_reason_and_the_rest_carry_on` |
 | A restart forgets a STOP or repeats messages | `test_a_restart_forgets_nothing_repeats_nothing_and_finds_new_rows`, `test_every_step_is_saved_at_once` |
 | RankRoute's own files are changed | `test_the_whole_data_pack` |
 | Text typed by a stranger runs as code on a counsellor's screen | `test_text_from_a_stranger_cannot_run_as_code` |
@@ -145,18 +147,18 @@ The whole journey, from the form to the counsellor's call, is `test_from_enquiry
 
 All 2,336 students get a first reply at once, day or night. The assistant starts two messages at most, so one is left for the counsellor. It starts none at night.
 
-A reply is not a call. So `replay.py` also takes RankRoute's 3,523 calls, at the same times and by the same counsellors, and gives each one to the first student on our list:
+A reply is not a call. So `replay.py` also takes RankRoute's 3,523 calls, at the same times and by the same counsellors, and gives each one to the first student on our list (two calls had nobody left to call):
 
 | | As it happened | In the order of our list |
 |---|---|---|
 | Called within an hour | 17% | 27% |
 | Called within an hour, if they enquired in working hours | 35% | 56% |
-| Never called, without those who said "do not call" | 146 | 21 |
+| Never called, without those who said "do not call" | 146 | 24 |
 | Of these, at Riverside | 91 | 15 |
 
 With 8 more students who had said "do not call", the 146 are the 154 in the one page. This is an estimate, because each call keeps its real result (answered or not) but goes to another student.
 
-This shows that the assistant is quick and keeps the rules, and that the same calls can reach more students. It does not show that more students will join. Early calls and admissions go together in the data, but that is not proof. So I suggest a four-week test: MG Road, College Street and Ring Road use it, and the other three centres carry on as now. Both groups have the same joining rate today (10.8% of students).
+This shows that the assistant is quick and keeps the rules, and that the same calls can reach more students. It does not show that more students will join. Early calls and admissions go together in the data, but that is not proof. So I suggest a four-week test: MG Road, College Street and Ring Road use it, and the other three centres carry on as now. Both groups have the same joining rate today (10.8% of students). Riverside is in the second group and will get help in these weeks, so I would also compare each centre with its own November. Some students join a few days after their call, so I would count once more a week later.
 
 ## What I would do next
 
@@ -170,6 +172,7 @@ Known limits:
 
 - **It cannot be trusted to recognise distress.** In a trial of ten sad messages that are not on its list, such as "I wish I was never born", it recognised none. So every message it does not understand gets the helpline number in the reply and goes near the top of a counsellor's list. A sad message that also has a word it knows, such as "fees", can still get an ordinary reply.
 - An everyday question with words it does not know, such as "Is there a swimming pool?", also gets the helpline number. This looks odd, but it is safer than missing a student in distress. Common ones, such as parking and library, are in `answers.json` and get a plain reply.
-- Among the students we have not called yet, the newest come first, because quick calls work best. So an old one can still be missed, like the 21 above. The full call list (3 points in the plan) should tell the centre head about anyone who has waited more than a day.
+- Among the students we have not called yet, the newest come first, because quick calls work best. So an old one can still be missed, like the 24 above. The full call list (3 points in the plan) should tell the centre head about anyone who has waited more than a day.
+- It understands times, "today", "tomorrow" and days of the week. It does not work out dates such as "2 December", or "in an hour". A counsellor reads those.
 - It does not understand unusual spellings or sarcasm. A few Hindi words work, but it replies in Hinglish.
 - On WhatsApp, a brother and sister would share one chat, so it would have to ask who is writing. Here each student has a separate page.

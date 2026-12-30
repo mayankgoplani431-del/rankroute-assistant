@@ -1,13 +1,15 @@
 """Every sentence the assistant can say, in English and in Hinglish. Facts are in answers.json."""
 
 SAY = {
-    # messages RankRoute starts, three at most
+    # answers to the form
     "hello": (
         "Hello {first}, this is RankRoute's automatic assistant. Thank you for asking about {course} at {centre}.",
         "Namaste {first}, main RankRoute ka automatic assistant hoon. {centre} mein {course} ke baare mein poochne ke liye dhanyavaad."),
     "hello_again": (
         "Hello {first}, we have your new enquiry too. {owner} has your earlier messages, so you will not have to explain again.",
         "Namaste {first}, aapki nayi enquiry bhi mil gayi. {owner} ke paas aapke pehle ke messages hain, dobara batana nahi padega."),
+
+    # messages RankRoute starts
     "reminder": (
         "Hello {first}, do you have any questions about {course}? You can ask here, or tell us a good time to call. "
         "Reply STOP and we will not write again.",

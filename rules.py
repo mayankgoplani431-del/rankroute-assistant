@@ -1,7 +1,7 @@
 """Rules that need no storage: working hours, phone numbers, and what a message says."""
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 # ---------- time ----------
 
@@ -82,7 +82,7 @@ WORRY = ("tension", "stress*", "pressure", "panic", "scared", "afraid", "alone",
 STOP = ("stop", "please stop", "stop please", "stop it", "band karo")  # only as the whole message
 ENDINGS = {
     "Asked us to stop": ("stop sending", "stop messag*", "stop texting", "stop contacting", "stop spam*", "unsubscribe", "leave me alone",
-                         "dont messag*", "dont text", "dont send", "dont contact", "dont disturb", "dont bother", "dont call or message",
+                         "dont messag*", "dont text", "dont call or text", "calling and messaging", "calling and texting", "dont send", "dont contact", "dont disturb", "dont bother", "dont call or message",
                          "message mat", "messages mat", "msg mat", "message band", "messages band", "band karo ye*",
                          "remove my number", "delete my number", "delete my details", "delete my data", "number hata*"),
     "Did not enquire": ("wrong number", "wrong person", "galat number", "didnt fill", "didnt enquire", "didnt apply",
@@ -95,14 +95,16 @@ NOT_AN_ENDING = ("not interested in", "friend", "brother", "sister", "bhai", "be
 
 NO_CALL = ("dont call", "dont phone", "dont ring", "no call", "no calls", "no phone calls",
            "no need to call", "call mat", "phone mat", "call karo mat", "call na karo", "call na karna", "call na karein",
-           "call nahi karna", "call ki zarurat nahi", "call karne ki zarurat nahi", "कॉल मत")
-NEVER_CALL = ("stop calling", "only whatsapp", "whatsapp only", "only message", "message only", "just message", "just text",
+           "call nahi karna", "call nahi chahiye", "call ki zarurat nahi", "call karne ki zarurat nahi", "mat call",
+           "call karna band", "phone karna band", "call band", "कॉल मत", "कॉल करना बंद", "कॉल बंद")
+NEVER_CALL = ("stop call*", "only whatsapp", "whatsapp only", "only message", "message only", "just message", "just text",
               "sirf whatsapp", "sirf message")
 CALL = ("call", "callback", "phone kar*", "phone me", "ring me", "baat", "talk", "speak", "कॉल", "बात")
 NOT_NOW = ("not now", "not today", "abhi nahi", "aaj nahi")
 UNTIL = ("before", "by", "till", "until", "tak", "pehle")
 LATER = ("busy", "call later", "call me later", "baad me", "baad mein")
-NEGATIVE = ("dont", "didnt", "not", "no", "never", "mat", "na", "nahi", "nahin", "nhi", "मत", "नहीं")
+NEGATIVE = ("dont", "didnt", "not", "no", "never", "stop", "mat", "na", "nahi", "band", "मत", "ना", "नहीं", "बंद")
+NOT_A_REQUEST = ("i will call", "i ll call", "call karunga", "call karungi", "pareshan", "fed up")  # about calls, but not "call me"
 PAST = ("tha", "thi", "aaya", "aayi", "yesterday")
 PARENTS = {
     "father": ("father", "papa", "dad", "daddy", "पापा", "पिता"),
@@ -119,11 +121,18 @@ HINDI = set("hai hain kya kab kaha kahan kaise kitna kitni kitne nahi nahin mat 
 QUESTION = ("kya", "kab", "kaise", "how", "what", "when", "which", "can", "will", "milega", "milegi", "hoga")
 
 SAME = {"do not": "dont", "don't": "dont", "did not": "didnt", "didn't": "didnt", "a.m": "am", "p.m": "pm",
+        "donot": "dont", "dnt": "dont", "mt": "mat", "matt": "mat", "nhi": "nahi", "nahin": "nahi", "call nai": "call nahi", "bandh": "band",
         "can't talk": "busy", "cant talk": "busy", "cannot talk": "busy", "i am not free": "busy", "free nahi hu": "busy"}
 CLASS = re.compile(r" (?:class|std|standard) (\d+|ix|x|xi|xii) | (\d+)(?:th|vi|wi) ")
 ROMAN = {"ix": "9", "x": "10", "xi": "11", "xii": "12"}
 CLOCK = re.compile(r" (after |before |by |till |at |around |from |between )?(\d\d?)(?::(\d\d))? ?(am|pm|baje|ke baad)?"
                    r"(?= (?!day|din|week|month|year|saal|minute|hour|ghante))")
+# "on 2 December", "28/11", "in an hour", "next week": we do not work these out, a counsellor reads them
+OTHER_TIME = re.compile(r" (jan|january|feb|february|march|april|june|july|aug|august|sep|sept|september|oct|october|nov|november"
+                        r"|dec|december|tarikh|बजे|half|quarter|noon) "
+                        r"| (\d+|an?|ek|few|next|agle) (days?|din|weeks?|hafte|hours?|ghante?|ghanta|minutes?) "
+                        r"| on (the )?\d\d?(st|nd|rd|th) "
+                        r"| \d\d? \d\d? | \d\d?(:| to )\d\d?(:| to | at | )\d")  # 28/11, 28-11-2026, or "28-11 at 4"
 CLOSED = "closed"  # they asked for a time when nobody is working
 
 
@@ -184,8 +193,9 @@ def read_message(typed, answers, now, asked=""):
     if not m.small_talk and "waiting for a call" not in m.topics:
         read_call_wishes(m, text, now, asked, parents)
 
-    understood = (m.topics or m.time or m.no_call or m.wants_call or m.later or m.small_talk
-                  or m.student_class and not has(text, QUESTION))
+    understood = m.topics or m.time or m.no_call or m.wants_call or m.later or m.small_talk
+    if m.student_class and not has(text, QUESTION):
+        understood = True
     if not understood or has(text, WORRY):
         m.unclear = True
     return m
@@ -203,6 +213,7 @@ def read_call_wishes(m, text, now, asked, parents):
     """Call or not, whom, and when. If a "no" is hard to place, a counsellor reads it before anyone calls."""
     if has(text, PAST):
         return  # "kal call aaya tha" is about an old call, not a wish
+    other_time = OTHER_TIME.search(text)
     text = CLASS.sub(" ", text)  # so "class 11" is never read as 11 o'clock
     text = re.sub(r" dont (call|phone)( me)? before ", " call after ", text)
     if parents:
@@ -217,18 +228,22 @@ def read_call_wishes(m, text, now, asked, parents):
         if not parents and (has(text, NEVER_CALL) or not limited):
             m.no_call = True
             return
-        if not parents:  # "don't call me today", "don't call till Monday"
+        if not parents and not other_time:  # "don't call me today", "don't call till Monday"
             m.time = no_call_before(text, now)
             m.later = not_now and not m.time
-        m.ask_first = m.unclear = not (m.time or m.later)
+        if not m.time and not m.later:
+            m.ask_first = True
+            m.unclear = True
         return
-    if has(text, NEGATIVE):
+    if has(text, NEGATIVE + NOT_A_REQUEST):
         m.unclear = about_call
         return
 
     m.time = find_time(text, now, asked) if about_call else None
-    if m.time and has(text, UNTIL):
-        m.time, m.unclear = None, True
+    after_something = not m.time and not m.later and has(text, ("after", "baad"))  # "after my exam"
+    if about_call and (other_time or after_something or m.time and has(text, UNTIL)):
+        m.time = None
+        m.unclear = True
         return
     m.wants_call = bool(m.time) or has(text, CALL)
     if m.wants_call and len(parents) == 1:
@@ -268,7 +283,11 @@ def find_class(text, asked):
 def find_time(text, now, asked):
     """The moment to call, CLOSED if nobody works then, or None if no time was given."""
     text = re.sub(r" (\d\d?)(?: am| pm| baje)? (?:to|and|se) \d\d?(?= (?:am|pm|baje))", r" \1", text)  # "4 to 6 pm" is from 4
-    clock = next((c for c in CLOCK.finditer(text) if c[1] or c[4] or asked == "time"), None)
+    clock = None
+    for number in CLOCK.finditer(text):
+        if number[1] or number[4] or asked == "time":  # "at 5" or "5 pm". A bare "5" only if we asked for a time
+            clock = number
+            break
     day = find_day(text, now)
     if has(text, NIGHT):
         return CLOSED
@@ -283,13 +302,20 @@ def find_time(text, now, asked):
         elif hour < 8 and not has(text, MORNING):
             hour += 12  # "5 baje" is 5 pm
     else:
-        parts = ((MORNING, 10), (AFTERNOON, 13), (EVENING, 17))
-        hour, minute = next((h for names, h in parts if has(text, names)), None), 0
-        if hour is None:
-            if asked == "time" and has(text, ("any time", "anytime", "kabhi bhi", "now", "abhi")):
-                return next_open(now)
-            if day is None:
-                return None
+        minute = 0
+        if has(text, MORNING):
+            hour = 10
+        elif has(text, AFTERNOON):
+            hour = 13
+        elif has(text, EVENING):
+            hour = 17
+        elif asked == "time" and has(text, ("any time", "anytime", "kabhi bhi", "now", "abhi")):
+            return next_open(now)
+        elif day is None:
+            return None
+        elif day == 0 and is_open(now):
+            return now  # "call me today"
+        else:
             hour = OPENS
 
     time = (now + timedelta(days=day or 0)).replace(hour=hour, minute=minute, second=0)
@@ -298,6 +324,8 @@ def find_time(text, now, asked):
             return CLOSED  # "today at 11", said at noon: ask again
         if clock and has(text, ("after", "ke baad")) and is_open(now):
             return now  # "after 11 am", said at noon
+        time += timedelta(days=1)
+    if day is None and time.weekday() == 6:  # "after 6 pm" on a Sunday means Monday
         time += timedelta(days=1)
     return time if is_open(time) else CLOSED
 
@@ -310,7 +338,10 @@ def find_day(text, now):
         return 1
     if has(text, ("today", "aaj")):
         return 0
-    return next(((number - now.weekday()) % 7 for number, name in enumerate(DAYS) if has(text, (name,))), None)
+    for number, name in enumerate(DAYS):
+        if has(text, (name,)):
+            return (number - now.weekday()) % 7
+    return None
 
 
 # ---------- does the course suit the class? ----------

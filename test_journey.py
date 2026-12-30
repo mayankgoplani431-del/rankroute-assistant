@@ -23,7 +23,7 @@ NOON = datetime(2026, 11, 27, 12)  # a Friday
 NIGHT = datetime(2026, 11, 27, 22, 30)
 MORNING = datetime(2026, 11, 28, 8)
 FACTS = ("fees", "discounts", "hostel facilities", "demo classes", "class timings", "address and directions", "online classes",
-         "centre facilities", "books and tests", "batch dates")
+         "centre facilities", "books and tests", "batch dates", "admission process", "teachers", "past results")
 SAMPLES = ["fees", "hostel facilities", "demo classes", "batch dates"]  # RankRoute asked for samples of these
 
 
@@ -162,6 +162,22 @@ class MessageLimits(DeskTest):
         desk.advance(MORNING)
         self.assertEqual([when(m["sent_at"]) for m in self.sent(desk, ria)], [NIGHT, MORNING])
 
+    def test_a_late_answer_waits_for_8am_unless_the_student_is_in_danger(self):
+        desk = self.new_desk(NOON)
+        ria = self.enquire(desk)
+        desk.student_says(ria, "is there parking?")
+        desk.advance(NIGHT)
+        with self.assertRaisesRegex(ValueError, "after 8 am"):
+            desk.counsellor_says(ria, "Yes, there is.")
+        desk.student_says(ria, "hello?")
+        desk.counsellor_says(ria, "Yes, there is.")  # Ria has just written, so this may go
+        self.assertEqual(self.last(desk, ria), "Yes, there is.")
+        om = self.enquire(desk, "Om Shah", "0000022222")
+        desk.student_says(om, "I want to die")
+        desk.advance(NIGHT + timedelta(hours=2))
+        desk.counsellor_says(om, "I am here.")
+        self.assertEqual(self.last(desk, om), "I am here.")
+
 
 class WhatTheStudentAskedFor(DeskTest):
     def test_stop_means_stop(self):
@@ -196,6 +212,14 @@ class WhatTheStudentAskedFor(DeskTest):
         self.assertEqual(self.order(desk), [])
         self.enquire(desk, note="Please call me")  # a form that asks for a call is a clear yes
         self.assertEqual((self.order(desk), desk.student(ria)["stopped"]), ([ria], 0))
+
+    def test_do_not_call_after_stop_promises_no_message(self):
+        desk = self.new_desk()
+        ria = self.enquire(desk)
+        desk.student_says(ria, "STOP")
+        desk.student_says(ria, "call karna band karo")
+        self.assertIn("dobara call ya message nahi karenge", self.last(desk, ria))
+        self.assertTrue(desk.student(ria)["stopped"])
 
     def test_a_question_after_stop_is_answered_in_writing_only(self):
         desk = self.new_desk()
@@ -468,11 +492,21 @@ class StudentInDanger(DeskTest):
 
     def test_danger_written_on_the_form(self):
         desk = self.new_desk()
+        om = self.enquire(desk, "Om Shah", "0000022222")
+        desk.student_says(om, "please call me")
         ria = self.enquire(desk, note="I am so depressed, want to die")
+        self.assertEqual(self.order(desk), [ria, om])  # before someone who already waits for us
         self.assertIn("14416", self.last(desk, ria))
         self.assertNotIn("NEET", self.last(desk, ria))
         desk.advance(NOON + timedelta(days=2))
         self.assertEqual(desk.started(ria), 0)
+
+    def test_help_in_hinglish(self):
+        desk = self.new_desk()
+        ria = self.enquire(desk)
+        desk.student_says(ria, "main jeena nahi chahta")
+        for words in ("afsos", "14416", "112", "RankRoute mein ek vyakti"):
+            self.assertIn(words, self.last(desk, ria))
 
     def test_a_written_answer_does_not_take_them_off_the_list(self):
         desk = self.new_desk()
@@ -671,14 +705,16 @@ class RankRoutesFiles(DeskTest):
                    "R2,MG Road,Website,JEE one-year,Bad Phone,12,2026-11-27 12:04:00,Asha,,",
                    "R3,MG Road,Website,JEE one-year,,00000 12346,2026-11-27 12:05:00,Asha,,",
                    "R4,MG Road,Website,JEE one-year,Bad Date,00000 12347,27th Nov,Asha,,",
-                   "R5,MG Road,Website,,Short Row,00000 12348,2026-11-27 12:06:00")
+                   "R5,MG Road,Website,,Short Row,00000 12348,2026-11-27 12:06:00",
+                   "R1,MG Road,Website,JEE one-year,Used Number,00000 12350,2026-11-27 12:07:00,Asha,,",
+                   ",MG Road,Website,JEE one-year,No Number,00000 12351,2026-11-27 12:08:00,Asha,,")
         self.write(folder, "calls", "C1,R1,Asha,tomorrow,connected,60")
         desk = self.open(folder)
         desk.advance(NOON + timedelta(hours=1))
         self.assertEqual([(s["name"], s["owner"]) for s in desk.all("SELECT * FROM students")], [("Ria Shah", "Asha"), ("Short Row", "Asha")])
         self.assertEqual(sorted(p["why"] for p in desk.all("SELECT why FROM problems")),
-                         ["The date could not be read", "The date could not be read", "The phone number must have 10 digits",
-                          "The student's name is missing"])
+                         ["Another student already has this enquiry_id", "The date could not be read", "The date could not be read",
+                          "The enquiry_id is missing", "The phone number must have 10 digits", "The student's name is missing"])
 
     def test_a_student_who_joined_is_left_in_peace(self):
         folder = self.folder()
@@ -779,7 +815,7 @@ class RankRoutesFiles(DeskTest):
     def test_the_same_calls_in_our_order_reach_more_students(self):
         desk = replay_with_our_list()  # compare with the end of the test above
         self.addCleanup(desk.db.close)
-        self.assertEqual(list(first_calls(desk).values()), [3522, "27%", "56%", 21, 15])
+        self.assertEqual(list(first_calls(desk).values()), [3521, "27%", "56%", 24, 15])
 
     def test_the_numbers_we_present(self):
         printed = io.StringIO()

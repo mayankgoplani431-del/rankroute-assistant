@@ -58,14 +58,16 @@ class WhoIsThis(unittest.TestCase):
 class WhatAMessageSays(unittest.TestCase):
     def test_danger(self):
         for text in ("I want to die", "sucide karne ka mann hai", "I feel like dying", "main jee nahi paunga", "no point in living",
-                     "I failed again, feeling hopeless", "stop, I want to kill myself", "आत्महत्या"):
+                     "I failed again, feeling hopeless", "stop, I want to kill myself", "आत्महत्या",
+                     "मुझे मरना है", "जीना नहीं चाहता"):
             self.assertTrue(read(text).danger, text)
             self.assertEqual(read(text).ending, "", text)
         self.assertFalse(read("fees kitni hai").danger)
 
     def test_endings(self):
         for text, reason in (("STOP", "Asked us to stop"), ("Stop!!", "Asked us to stop"), ("message mat karo", "Asked us to stop"),
-                             ("please don't message me", "Asked us to stop"), ("delete my number", "Asked us to stop"),
+                             ("please don't message me", "Asked us to stop"), ("don't call or text me", "Asked us to stop"),
+                             ("stop calling and messaging me", "Asked us to stop"), ("delete my number", "Asked us to stop"),
                              ("I did not fill any form", "Did not enquire"), ("wrong number", "Did not enquire"),
                              ("I joined another institute", "Joined another institute"),
                              ("dusri coaching mein admission le liya", "Joined another institute"), ("not interested", "Not interested")):
@@ -81,7 +83,8 @@ class WhatAMessageSays(unittest.TestCase):
 
     def test_do_not_call(self):
         for text in ("Do not call, send details on WhatsApp", "don\u2019t call me", "mujhe call mat karo", "no calls please", "only WhatsApp",
-                     "call karne ki zarurat nahi", "stop calling me", "कॉल मत करो"):
+                     "call karne ki zarurat nahi", "stop calling me", "कॉल मत करो", "call karna band karo", "donot call me", "dnt call me",
+                     "stop call me", "call mt kro", "mujhe call nahi chahiye", "कॉल करना बंद करो"):
             m = read(text)
             self.assertTrue(m.no_call, text)
             self.assertFalse(m.wants_call or m.unclear, text)
@@ -90,7 +93,8 @@ class WhatAMessageSays(unittest.TestCase):
         for text, ask_first in (("don't call my father", True), ("papa ko call mat karna", True), ("don't call at 5 pm", True),
                                 ("don't call my father, WhatsApp only", True), ("don't call today or tomorrow", True),
                                 ("fees? and don't call my father", True), ("fees? papa ko nahi mummy ko call karo", False),
-                                ("call me before 5 pm", False), ("ask my father or mother to call", False)):
+                                ("call me before 5 pm", False), ("call ka koi fayda nahi", False), ("every day a call, please stop", False), ("I will call you myself", False),
+                                ("call se pareshan ho gaya hu", False), ("ask my father or mother to call", False)):
             m = read(text)
             self.assertEqual((m.unclear, m.ask_first), (True, ask_first), text)
             self.assertFalse(m.no_call or m.wants_call and m.speak_to, text)
@@ -127,11 +131,23 @@ class WhatAMessageSays(unittest.TestCase):
                 ("call between 4 and 6 pm", day(27, 16)), ("4 to 6 pm call karna", day(27, 16)), ("call me 4-6 pm", day(27, 16)), ("shaam ko call karo", day(27, 17)), ("dopahar mein call karna", day(27, 13)),
                 ("kal subah 11 baje", day(28, 11)), ("call me tomorrow", day(28, 10)), ("subah call karna", day(28, 10)), ("call me monday at 10:30", day(30, 10, 30)),
                 ("call after 11 am", FRIDAY_NOON), ("call me at 11 am", day(28, 11)), ("call at 12 pm tomorrow", day(28, 12)),
-                ("today at 11 am please call", CLOSED), ("call me after 8 pm", CLOSED), ("7 baje call karo", CLOSED), ("subah 7 baje", CLOSED),
+                ("today at 11 am please call", CLOSED), ("call me after 8 pm", CLOSED), ("7 baje call karo", CLOSED), ("subah 7 baje", CLOSED), ("subah 5 baje", CLOSED), ("call me today", FRIDAY_NOON),
                 ("raat 10 baje call karo", CLOSED), ("raat 12 baje call karo", CLOSED), ("call me tonight", CLOSED), ("call me at 12 am", CLOSED), ("call me on sunday", CLOSED), ("parso call karo", CLOSED),
                 ("call me at 24:00", CLOSED), ("call at 3:60 pm", CLOSED), ("good morning, please call me", None), ("after 12th", None), ("call me, I have 2 questions", None), ("is there a batch at 6 pm?", None),
                 ("call me on 0000012345", None), ("2 din se wait kar raha hu", None), ("call after 2 days", None)):
             self.assertEqual(read(text).time, expected, text)
+        self.assertTrue(read("don't call before 5 pm").wants_call)
+
+    def test_a_date_it_does_not_work_out_goes_to_a_person(self):
+        for text in ("call me on 2 dec at 4 pm", "30 november ko 3 baje call karo", "call me after 2 days", "call me in 1 hour",
+                     "call me next week", "call me after my exam", "call me 28/11 at 4 pm", "call me on 28/11", "call me on 3.12 at 4 pm",
+                     "28-11 at 4 pm call me", "call me on 28-11-2026", "29.11.26 4pm call me", "call me 28/11/2026 at 4 pm", "call me at half past four", "पापा को शाम 6 बजे के बाद कॉल करना"):
+            m = read(text)
+            self.assertEqual((m.time, m.wants_call, m.unclear), (None, False, True), text)
+
+    def test_after_6_pm_when_we_are_closed_means_the_next_working_day(self):
+        for now in (datetime(2026, 11, 28, 19, 30), datetime(2026, 11, 29, 12)):  # Saturday evening, Sunday
+            self.assertEqual(read("Please call after 6 pm", now=now).time, datetime(2026, 11, 30, 18), now)
 
     def test_a_bare_number_is_read_by_what_we_asked(self):
         self.assertEqual(read("11", asked="class").student_class, "11")

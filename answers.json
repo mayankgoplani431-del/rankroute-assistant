@@ -41,6 +41,18 @@
     "words": ["books", "study material", "syllabus", "test series", "mock test", "mock tests"],
     "en": null, "hi": null
   },
+  "admission process": {
+    "words": ["admission process", "admission kaise", "admission ka process", "last date", "how to join", "how do i join", "how to apply"],
+    "en": null, "hi": null
+  },
+  "teachers": {
+    "words": ["teachers", "faculty", "who teaches", "kaun padhat*"],
+    "en": null, "hi": null
+  },
+  "past results": {
+    "words": ["past results", "toppers", "success rate", "selection rate", "how many selections"],
+    "en": null, "hi": null
+  },
   "batch dates": {
     "words": ["batch", "batches", "start date", "starting date", "classes kab", "class kab", "kab shuru", "kab start", "kab se shuru", "when do classes", "when does the class", "बैच"],
     "sample": true,

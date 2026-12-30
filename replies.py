@@ -36,6 +36,8 @@ SAY = {
     # answers
     "not_approved": ("I don't have confirmed information about {topics}, and I don't want to guess. {owner} will answer this.",
                      "{topics} ke baare mein confirmed jaankari mere paas nahi hai, aur andaaza lagana sahi nahi hoga. {owner} iska jawab denge."),
+    "sample": ("This is only a sample, not final: {facts} {owner} will confirm the real details.",
+               "Yeh sirf sample hai, final nahi: {facts} Sahi jaankari {owner} confirm karenge."),
     "unclear": ("I could not answer this myself, so {owner} will read your message before contacting you. If something is troubling you, "
                 "Tele-MANAS is free, day and night, on 14416. To stop our messages, reply STOP.",
                 "Iska jawab mere paas nahi hai, isliye {owner} pehle aapka message padhenge, phir sampark karenge. Koi pareshani ho to "

@@ -151,8 +151,6 @@ def form_message(desk, s):
                 'It is free, day and night.</p>')
     if s["status"] == "closed" and s["stopped"]:
         return "<p>We will not call or message this number. To hear from us again, write below, for example: please call me.</p>"
-    if is_quiet(desk.now):
-        return "<p>Thank you. We have your enquiry and will write to you after 8 am. For an answer now, write below.</p>"
     return "<p>Thank you. We have your enquiry.</p>"
 
 
@@ -174,7 +172,7 @@ def list_page(desk, centre):
     return page(desk, "Who to contact next", f"""<form method="get" action="/list">Centre
 <select name="centre">{options(centres, centre)}</select> <button>Show</button></form>
 <ul>{staff}</ul>
-<p>{len(students)} students to contact. Urgent first, then anyone waiting for our answer, then the newest enquiries.</p>
+<p>{len(students)} students to contact. Urgent first, then anyone waiting for our answer, then students we have not called yet, newest first.</p>
 <table><tr><th>Contact</th><th>Student</th><th>Counsellor</th><th>Enquired</th><th>Good to know</th></tr>{rows}</table>
 {f'<h2>Rows we could not use</h2>{bullets(problems)}' if problems else ''}""")
 

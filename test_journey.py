@@ -16,18 +16,18 @@ from unittest.mock import patch
 
 import analysis
 import app
-import desk as desk_file
 from desk import ASKED, CENTRE_HEAD, HERE, Desk, when
-from replay import replay, results
+from replay import first_calls, replay, replay_with_our_list, results
 
 NOON = datetime(2026, 11, 27, 12)  # a Friday
 NIGHT = datetime(2026, 11, 27, 22, 30)
 MORNING = datetime(2026, 11, 28, 8)
 FACTS = ("fees", "discounts", "hostel facilities", "demo classes", "class timings", "address and directions", "online classes",
-         "centre facilities", "books and tests")
+         "centre facilities", "books and tests", "batch dates")
+SAMPLES = ["fees", "hostel facilities", "demo classes", "batch dates"]  # RankRoute asked for samples of these
 
 
-def approved_answers():
+def real_answers():
     return json.loads((HERE / "answers.json").read_text(encoding="utf-8"))
 
 
@@ -35,9 +35,9 @@ class DeskTest(unittest.TestCase):
     """A small RankRoute: three counsellors at Riverside and one at MG Road."""
 
     def new_desk(self, now=NOON, file=":memory:"):
-        answers = approved_answers()
-        for fact in FACTS:  # here nothing is approved, so these tests stay the same when RankRoute approves a fact
-            answers[fact].update(en=None, hi=None)
+        answers = real_answers()
+        for fact in FACTS:  # here nothing is known, so these tests stay the same when RankRoute approves a fact
+            answers[fact].update(en=None, hi=None, sample=False)
         desk = Desk(file, answers)
         self.addCleanup(desk.db.close)
         desk.now = desk.now or now
@@ -68,41 +68,42 @@ class FirstReply(DeskTest):
         desk = self.new_desk()
         ria = self.enquire(desk)
         [hello] = self.sent(desk, ria)
-        self.assertEqual(when(hello["sent_at"]), NOON)
+        self.assertEqual((when(hello["sent_at"]), desk.started(ria)), (NOON, 0))  # an answer to the form is not one of the three
         for words in ("Hello Ria", "NEET two-year at Riverside", "automatic assistant", "Bina will try to call you as soon as", "Which class", "STOP"):
             self.assertIn(words, hello["text"])
         self.assertEqual(self.order(desk), [ria])
         self.assertEqual(desk.hints(desk.student(ria)), [])  # nothing special to know yet
 
-    def test_a_night_enquiry_waits_for_8am(self):
+    def test_a_night_enquiry_is_answered_at_night_but_our_own_messages_wait_for_8am(self):
         desk = self.new_desk(NIGHT)
         ria = self.enquire(desk, note="Fees kitni hai?")
+        [hello] = self.sent(desk, ria)
+        self.assertEqual((when(hello["sent_at"]), desk.started(ria)), (NIGHT, 0))
+        self.assertIn("Fees ke baare mein", hello["text"])
+        self.assertIn("Saturday 28 November, 10:00 am ke baad", hello["text"])
+        desk.advance(MORNING + timedelta(days=1, minutes=-1))
+        self.assertEqual(desk.started(ria), 0)
+        desk.advance(MORNING + timedelta(days=1))  # the reminder was due at 10:30 pm. It is ours, so it waits and it counts
+        self.assertEqual((when(self.sent(desk, ria)[1]["sent_at"]), desk.started(ria)), (MORNING + timedelta(days=1), 1))
+
+    def test_an_enquiry_that_reaches_us_late_at_night_waits_for_8am(self):
+        """At night we may write only to a student who has just written."""
+        desk = self.new_desk(NIGHT)
+        ria = desk._receive({"enquiry_id": "R1", "student_name": "Ria Shah", "phone": "00000 12345", "centre": "Riverside", "course": "",
+                             "source": "", "note": "", "assigned_to": "Bina", "created_at": "2026-11-27 15:00:00"})
         desk.advance(MORNING - timedelta(minutes=1))
         self.assertEqual(self.sent(desk, ria), [])
         desk.advance(MORNING)
-        [hello] = self.sent(desk, ria)
-        self.assertEqual(when(hello["sent_at"]), MORNING)
-        self.assertIn("Fees ke baare mein", hello["text"])
-        self.assertIn("Saturday 28 November, 10:00 am ke baad", hello["text"])
+        self.assertEqual(([when(m["sent_at"]) for m in self.sent(desk, ria)], desk.started(ria)), ([MORNING], 0))
 
     def test_a_question_at_night_is_answered_at_night_and_counts_as_an_answer(self):
         desk = self.new_desk(NIGHT)
         ria = self.enquire(desk, note="Fees kitni hai?")
         desk.student_says(ria, "hostel hai kya?")
         self.assertEqual(when(self.sent(desk, ria)[-1]["sent_at"]), NIGHT)
-        for words in ("automatic assistant", "Fees aur hostel"):  # it answers the form as well
-            self.assertIn(words, self.last(desk, ria))
-        self.assertEqual(desk.started(ria), 0)
-        desk.advance(MORNING + timedelta(hours=1))
-        self.assertEqual(len(self.sent(desk, ria)), 2)  # and says no second hello in the morning
-
-    def test_if_rankroute_says_a_form_is_a_message_the_night_reply_goes_at_once(self):
-        with patch.object(desk_file, "FORM_IS_A_MESSAGE", True):
-            desk = self.new_desk(NIGHT)
-            ria = self.enquire(desk)
-            self.assertEqual((when(self.sent(desk, ria)[0]["sent_at"]), desk.started(ria)), (NIGHT, 0))
-            desk.advance(MORNING + timedelta(days=1))  # the reminder is still ours: it waits for 8 am, and it counts
-            self.assertEqual((when(self.sent(desk, ria)[1]["sent_at"]), desk.started(ria)), (MORNING + timedelta(days=1), 1))
+        self.assertIn("Hostel facilities ke baare mein", self.last(desk, ria))
+        desk.advance(MORNING + timedelta(days=3))
+        self.assertEqual((len(self.sent(desk, ria)), desk.started(ria)), (3, 0))  # hello, question, answer, and no reminder
 
 
 class MessageLimits(DeskTest):
@@ -111,30 +112,38 @@ class MessageLimits(DeskTest):
         ria = self.enquire(desk)
         desk.advance(NOON + timedelta(days=1))  # the reminder
         desk.record_call(ria, "no_answer")      # "we tried to call you"
+        desk.counsellor_says(ria, "Please call us when you are free")
         self.assertEqual(desk.started(ria), 3)
         desk.advance(NOON + timedelta(days=5))
         self.enquire(desk)
+        self.assertIn("we have your new enquiry too", self.last(desk, ria))  # a new form is still answered
         desk.record_call(ria, "no_answer")
         desk.advance(NOON + timedelta(days=9))
         self.assertEqual(desk.started(ria), 3)
         with self.assertRaisesRegex(ValueError, "already started 3"):
             desk.counsellor_says(ria, "Hello?")
         self.assertEqual(self.order(desk), [ria])  # a person can still call
+        om = self.enquire(desk, "Om Shah", "0000022222")
+        for text in ("one", "two", "three"):
+            desk.counsellor_says(om, text)
+        desk.advance(NOON + timedelta(days=12))
+        desk.record_call(om, "no_answer")
+        self.assertEqual(desk.started(om), 3)  # so no reminder, and no "we tried to call you"
 
     def test_only_an_answer_the_student_is_waiting_for_is_free(self):
         desk = self.new_desk()
         ria = self.enquire(desk)
         desk.student_says(ria, "hostel?")
         desk.counsellor_says(ria, "Yes, there is one nearby.")
-        self.assertEqual((self.last(desk, ria), desk.started(ria)), ("Yes, there is one nearby.", 1))
+        self.assertEqual((self.last(desk, ria), desk.started(ria)), ("Yes, there is one nearby.", 0))
         desk.counsellor_says(ria, "Any news?")
-        self.assertEqual(desk.started(ria), 2)
+        self.assertEqual(desk.started(ria), 1)
         desk.advance(NOON + timedelta(days=3))
-        self.assertEqual(desk.started(ria), 2)  # they wrote to us, so no reminder
+        self.assertEqual(desk.started(ria), 1)  # they wrote to us, so no reminder
         desk.student_says(ria, "any scholarship?")
         desk.record_call(ria, "connected")      # answered on the phone, so writing now is a new message
         desk.counsellor_says(ria, "Here is the form we spoke about")
-        self.assertEqual(desk.started(ria), 3)
+        self.assertEqual(desk.started(ria), 2)
 
     def test_no_reminder_after_a_call_or_when_they_told_us_what_they_want(self):
         desk = self.new_desk()
@@ -143,15 +152,15 @@ class MessageLimits(DeskTest):
         chose_a_time = self.enquire(desk, "Om Shah", "0000022222", note="Please call after 6 pm")
         no_calls = self.enquire(desk, "Joy Shah", "0000033333", note="Do not call, send details on WhatsApp")
         desk.advance(NOON + timedelta(days=2))
-        self.assertEqual([desk.started(i) for i in (spoke, chose_a_time, no_calls)], [1, 1, 1])
+        self.assertEqual([desk.started(i) for i in (spoke, chose_a_time, no_calls)], [0, 0, 0])
 
     def test_a_counsellors_message_at_night_waits_for_the_morning(self):
         desk = self.new_desk(NIGHT)
         ria = self.enquire(desk)
         desk.counsellor_says(ria, "About your enquiry")
-        self.assertEqual(self.sent(desk, ria), [])
+        self.assertEqual(len(self.sent(desk, ria)), 1)  # only the answer to the form
         desk.advance(MORNING)
-        self.assertEqual([when(m["sent_at"]) for m in self.sent(desk, ria)], [MORNING, MORNING])
+        self.assertEqual([when(m["sent_at"]) for m in self.sent(desk, ria)], [NIGHT, MORNING])
 
 
 class WhatTheStudentAskedFor(DeskTest):
@@ -284,7 +293,7 @@ class WhatTheStudentAskedFor(DeskTest):
             desk.record_call(ria, "connected")
         desk._record_call(ria, "Bina", "no_answer")  # a call in RankRoute's own files, already made
         desk.advance(NOON + timedelta(hours=1))
-        self.assertEqual(desk.started(ria), 1)       # no "we tried to call you"
+        self.assertEqual(desk.started(ria), 0)       # no "we tried to call you"
         desk.counsellor_says(ria, "Here are the details")
         self.assertEqual(desk.student(ria)["closed_why"], "Answered in writing")
         desk.student_says(ria, "ok call me now")
@@ -358,17 +367,34 @@ class WhatTheStudentAskedFor(DeskTest):
 
 
 class HonestAdvice(DeskTest):
-    def test_only_approved_facts_are_in_the_file(self):
-        answers = approved_answers()
-        self.assertEqual([fact for fact in FACTS if answers[fact]["en"]], [])  # when RankRoute approves a fact, add its name here
+    def test_only_approved_facts_and_marked_samples_are_in_the_file(self):
+        answers = real_answers()
+        self.assertEqual([topic for topic, answer in answers.items() if answer.get("sample")], SAMPLES)
+        approved = [fact for fact in FACTS if answers[fact]["en"] and not answers[fact].get("sample")]
+        self.assertEqual(approved, [])  # when RankRoute approves a fact, add its name here
         for topic, answer in answers.items():
             self.assertEqual(bool(answer["en"]), bool(answer["hi"]), f"{topic} needs both languages")
+
+    def test_a_sample_is_never_final_and_a_person_gets_the_question(self):
+        desk = self.new_desk()
+        desk.answers = real_answers()
+        ria = self.enquire(desk)
+        for english, hinglish in (("what are the fees?", "Fees kitni hai?"), ("is there a hostel?", "hostel hai kya?"),
+                                  ("can I get a demo?", "demo class milega kya"), ("when does the next batch start?", "batch kab start hoga")):
+            for question, words in ((english, "This is only a sample, not final"), (hinglish, "Yeh sirf sample hai, final nahi")):
+                desk.student_says(ria, question)
+                self.assertIn(words, self.last(desk, ria), question)
+                self.assertIn("Bina", self.last(desk, ria))  # who will confirm it
+                self.assertIn(question, desk.student(ria)["questions"].splitlines())
+        desk.student_says(ria, "what are the fees and is there a scholarship?")
+        self.assertIn("The fee for NEET two-year is ₹50,000", self.last(desk, ria))
+        self.assertIn("confirmed information about discounts", self.last(desk, ria))
 
     def test_it_never_invents_a_fact_and_a_person_gets_the_question(self):
         desk = self.new_desk()
         ria = self.enquire(desk)
         for question in ("what are the fees?", "any scholarship?", "is there a hostel?", "can I get a demo?", "class timings?",
-                         "what is the address?", "are there online classes?"):
+                         "what is the address?", "are there online classes?", "when does the next batch start?"):
             desk.student_says(ria, question)
             self.assertIn("I don't want to guess", self.last(desk, ria), question)
             self.assertNotRegex(self.last(desk, ria), r"\d{4}|₹|Rs")
@@ -388,11 +414,13 @@ class HonestAdvice(DeskTest):
     def test_an_approved_fact_is_used_word_for_word(self):
         desk = self.new_desk()
         desk.answers["hostel facilities"]["en"] = "There is a hostel for girls."
+        desk.answers["batch dates"]["en"] = "The next batch starts on 4 January. {owner} can book your seat."
         ria = self.enquire(desk)
         desk.student_says(ria, "Is there a hostel?")
         self.assertIn("There is a hostel for girls.", self.last(desk, ria))
         desk.student_says(ria, "When does the next batch start?")
-        self.assertIn("starts in January. Bina will confirm", self.last(desk, ria))
+        self.assertIn("starts on 4 January. Bina can book your seat.", self.last(desk, ria))
+        self.assertNotIn("sample", self.last(desk, ria))
         self.assertEqual(desk.student(ria)["questions"], "")  # nothing left for a person to answer
 
     def test_no_promises_no_payments_no_pretending(self):
@@ -444,7 +472,7 @@ class StudentInDanger(DeskTest):
         self.assertIn("14416", self.last(desk, ria))
         self.assertNotIn("NEET", self.last(desk, ria))
         desk.advance(NOON + timedelta(days=2))
-        self.assertEqual(desk.started(ria), 1)
+        self.assertEqual(desk.started(ria), 0)
 
     def test_a_written_answer_does_not_take_them_off_the_list(self):
         desk = self.new_desk()
@@ -476,7 +504,7 @@ class OneStudentOneCounsellor(DeskTest):
         ria = self.enquire(desk)
         self.enquire(desk, "Om Shah", "0000022222")
         again = self.enquire(desk, "ria  SHAH", "+91 0000012345", course="JEE one-year", centre="MG Road")
-        self.assertEqual((again, desk.student(ria)["owner"], desk.started(ria)), (ria, "Bina", 1))
+        self.assertEqual((again, desk.student(ria)["owner"], len(self.sent(desk, ria))), (ria, "Bina", 1))
         self.assertIn("JEE one-year at MG Road", self.hints(desk, ria))
         desk.advance(NOON + timedelta(days=4))
         self.enquire(desk)
@@ -572,6 +600,20 @@ class CounsellorsList(DeskTest):
         today = self.enquire(desk, phone="0000000005")
         self.assertEqual(self.order(desk)[:2], [waiting, today])  # an old promise does not hold up today's student
 
+    def test_a_first_call_comes_before_a_second_try(self):
+        """Or the same new students are called again and again, and others never."""
+        desk = self.new_desk()
+        never_called = self.enquire(desk, phone="0000000001")
+        desk.advance(NOON + timedelta(hours=1))
+        no_answer = self.enquire(desk, phone="0000000002")
+        self.assertEqual(self.order(desk), [no_answer, never_called])
+        desk.record_call(no_answer, "no_answer")
+        desk.advance(NOON + timedelta(hours=3))  # the two hours are over, so we may try again
+        self.assertEqual(desk.why_not_call(desk.student(no_answer)), "")
+        self.assertEqual(self.order(desk), [never_called, no_answer])
+        self.enquire(desk, phone="0000000002")   # they ask again, and nobody has called since
+        self.assertEqual(self.order(desk), [no_answer, never_called])
+
     def test_what_happens_after_each_call(self):
         desk = self.new_desk()
         ria = self.enquire(desk)
@@ -644,22 +686,24 @@ class RankRoutesFiles(DeskTest):
         self.write(folder, "admissions", "A1,Ria Shah,+91 00000 12345,MG Road,JEE one-year,2026-11-27 15:00:00,48000", "A2,,12,,,2026-11-27 16:00:00,")
         desk = self.open(folder)
         desk.advance(NOON + timedelta(days=3))
-        self.assertEqual((desk.student(1)["closed_why"], desk.started(1)), ("Joined RankRoute", 1))
+        self.assertEqual((desk.student(1)["closed_why"], len(self.sent(desk, 1))), ("Joined RankRoute", 1))
         desk.receive("Ria Shah", "00000 12345", "MG Road", "JEE one-year")  # the same form again
         for contact in (lambda: desk.counsellor_says(1, "Please join us"), lambda: desk.record_call(1, "connected")):
             with self.assertRaisesRegex(ValueError, "already joined"):
                 contact()
-        self.assertEqual((desk.started(1), self.order(desk, "MG Road")), (1, []))
+        self.assertEqual((len(self.sent(desk, 1)), self.order(desk, "MG Road")), (1, []))
         desk.student_says(1, "which course is best for me?")  # a real question still goes to a counsellor
         self.assertEqual(self.order(desk, "MG Road"), [1])
         self.assertNotIn("What time", self.last(desk, 1))
         self.assertIn("Already joined", self.hints(desk, 1))  # who only answers it
         desk.counsellor_says(1, "Let us check that together")
+        so_far = len(self.sent(desk, 1))
         desk.receive("Ria Shah", "00000 12345", "MG Road", "JEE one-year")
-        self.assertEqual((desk.started(1), self.order(desk, "MG Road")), (1, []))
+        self.assertEqual((len(self.sent(desk, 1)), self.order(desk, "MG Road")), (so_far, []))
         desk.advance(NOON + timedelta(days=5))
         desk.receive("Ria Shah", "00000 12345", "MG Road", "JEE one-year", note="Which course is best for me?")
-        self.assertEqual((desk.started(1), self.order(desk, "MG Road")), (1, [1]))  # a person answers, not the assistant
+        self.assertEqual((len(self.sent(desk, 1)), self.order(desk, "MG Road")), (so_far, [1]))  # a person answers, not the assistant
+        self.assertEqual(desk.started(1), 0)
         desk.record_call(1, "connected")
 
     def test_a_student_who_joined_can_still_ask_about_another_course(self):
@@ -724,12 +768,18 @@ class RankRoutesFiles(DeskTest):
         self.addCleanup(desk.db.close)
         r = results(desk)
         self.assertEqual((r["enquiries"], r["students"], r["rows not usable"]), (2488, 2336, 0))
-        self.assertEqual((r["students who got a first reply"], r["answered at once"]), (2336, 1808))
-        self.assertEqual((r["longest wait, hours"], r["started between 9 pm and 8 am"]), (11.0, 0))
-        self.assertEqual(r["most started to one student (limit 3)"], 3)
+        self.assertEqual((r["students who got a first reply"], r["answered at once"]), (2336, 2336))
+        self.assertEqual((r["longest wait, hours"], r["started between 9 pm and 8 am"]), (0.0, 0))
+        self.assertEqual(r["most started to one student (limit 3)"], 2)
         self.assertEqual(r["marked write, do not call"], 93)
         self.assertEqual({s["moved_from"] for s in desk.all("SELECT moved_from FROM students")}, {"", "Thomas"})  # no false alarm about anyone else
+        self.assertEqual(list(first_calls(desk).values()), [3523, "17%", "35%", 146, 91])  # as in analysis.py, without 8 who said do not call
         self.assertEqual(before, [hashlib.sha256(file.read_bytes()).hexdigest() for file in files])  # RankRoute's files are untouched
+
+    def test_the_same_calls_in_our_order_reach_more_students(self):
+        desk = replay_with_our_list()  # compare with the end of the test above
+        self.addCleanup(desk.db.close)
+        self.assertEqual(list(first_calls(desk).values()), [3522, "27%", "56%", 21, 15])
 
     def test_the_numbers_we_present(self):
         printed = io.StringIO()
@@ -780,7 +830,7 @@ class WholeJourney(DeskTest):
     def test_from_enquiry_to_call(self):
         self.assertIn("Send enquiry", self.get("/"))
         ria, html = self.post("/enquiry", **self.form(note="Fees kitni hai?"))
-        for words in ("Namaste Ria", 'Note on the form: "Fees kitni hai?"', "started by us", "1 of 3", "On Bina&#x27;s list. Contact: now",
+        for words in ("Namaste Ria", 'Note on the form: "Fees kitni hai?"', "direct answer", "0 of 3", "On Bina&#x27;s list. Contact: now",
                       "Thank you. We have your enquiry.", "<h2>Needs an answer</h2>"):
             self.assertIn(words, html)
         _, html = self.post(ria + "/say", text="class 11, papa ko 6 baje ke baad call karna")
@@ -801,16 +851,18 @@ class WholeJourney(DeskTest):
         self.assertNotIn("We will not call or message", html)
         self.assertNotIn("Ria Shah", self.get("/list?centre=Riverside"))
 
-    def test_at_night_the_page_itself_says_when_we_will_write(self):
+    def test_what_the_pages_show_at_night(self):
         self.desk.advance(NIGHT)
         self.assertIn("no messages may be started", self.get("/"))
         ria, html = self.post("/enquiry", **self.form())
-        self.assertIn("will write to you after 8 am", html)
-        self.assertIn("Our first reply<small>Not sent yet. It will go Sat 28 Nov, 8:00 am", html)
+        self.assertIn("Fri 27 Nov, 10:30 pm, direct answer", html)
+        self.assertNotIn("Not sent yet", html)
+        html = self.post(ria + "/reply", text="Good evening")[1]
+        self.assertIn("Good evening<small>Not sent yet. It will go Sat 28 Nov, 8:00 am", html)
         self.assertIn("<td>Sat 28 Nov, 10:00 am</td>", self.get("/list?centre=Riverside"))
         self.assertNotIn("<td>now</td>", self.get("/list?centre=Riverside"))
         html = self.post("/enquiry", **self.form(name="Om Shah", note="I want to die"))[1]
-        self.assertIn("call Tele-MANAS on 14416", html)  # shown at once, although our message has to wait
+        self.assertIn("call Tele-MANAS on 14416", html)
         self.assertIn("<li class=alert>URGENT", self.get("/list?centre=Riverside"))
         self.assertIn("<td>now</td>", self.get("/list?centre=Riverside"))
 

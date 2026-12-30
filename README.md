@@ -2,7 +2,7 @@
 
 RankRoute gets enough enquiries, but it calls students too late. The usual wait for a first call is 18.6 hours. Of the students called within an hour, 26.6% joined. After 48 hours it was 3.0%. The numbers are explained in [the one page](docs/Mayank_Goplani_RankRoute_One_Page.pdf).
 
-This project is an assistant that replies to every new enquiry, asks what a counsellor needs to know, and puts the student on the list of a counsellor who is working. It never asks for money and never guesses a fee. The slides are in [docs/RankRoute_Presentation.pptx](docs/RankRoute_Presentation.pptx).
+This project is an assistant that replies to every new enquiry, asks what a counsellor needs to know, and puts the student on the list of a counsellor who is working. It never asks for money and never gives a fee as final. The slides are in [docs/RankRoute_Presentation.pptx](docs/RankRoute_Presentation.pptx).
 
 ## How to run it
 
@@ -23,9 +23,9 @@ Messages are simulated. "Sent" means saved in a file on the laptop. Please use m
 
 - Fill in the form, then write as the student: `Fees kitni hai?`, `papa ko 6 baje ke baad call karna`, `don't call me`, `STOP`.
 - Send `Please call after 6 pm` as the note. The call buttons stay hidden until 6 pm.
-- Set the clock to 10:30 pm and send an enquiry. The first reply waits until 8 am, but a question typed in the chat is answered at once.
+- Set the clock to 10:30 pm and send an enquiry. It is answered at once. Then write as the counsellor: that message waits until 8 am.
 - Enter the same student twice, or a brother and sister with the same phone number.
-- Open the counsellors' list for Riverside. Thomas is already shown as away, because there are no calls from Thomas after 9 November. Mark someone else as away and see where their students go.
+- Open the counsellors' list for Riverside. Thomas is already shown as away. Nobody told the system that Thomas had left. It noticed that the calls stopped after 9 November. Mark someone else as away and see where their students go.
 - Add rows to `data/enquiries.csv` and restart. Rows it cannot use are shown below the counsellors' list, with the reason.
 
 ## How it works
@@ -34,12 +34,14 @@ Messages are simulated. "Sent" means saved in a file on the laptop. Please use m
 flowchart TD
     A[New enquiry<br>from enquiries.csv or the form] --> B[Same phone and first name as before?<br>Then same chat and same counsellor]
     B --> C[On the list of a counsellor<br>who is working]
-    B --> D[First reply<br>waits for 8 am if it is night]
+    B --> D[First reply<br>at once, even at night]
     D --> E[Student writes back]
-    E --> F{Do we have an<br>approved answer?}
-    F -->|Yes| G[Answer, then ask one question]
+    E --> F{Do we have<br>an answer?}
+    F -->|Approved| G[Answer, then ask one question]
+    F -->|Only a sample| K[Say it is a sample, and pass<br>the question to the counsellor]
     F -->|No| H[Say so, and pass the exact<br>words to the counsellor]
     G --> C
+    K --> C
     H --> C
     C --> I[Counsellor calls or writes]
 ```
@@ -47,19 +49,19 @@ flowchart TD
 | File | What is in it |
 |---|---|
 | `rules.py` | Working hours, phone numbers, and how a message is read |
-| `answers.json` | What the assistant may say about fees, hostel, batches and so on. `null` means not approved yet |
+| `answers.json` | What the assistant may say about fees, hostel, batches and so on. `"sample": true` means made up for now, `null` means no answer yet |
 | `replies.py` | All its other sentences, in English and Hinglish |
 | `desk.py` | Students, messages, limits, absent counsellors and the list, saved in SQLite |
 | `app.py` | The three web pages |
-| `replay.py`, `analysis.py` | The data pack through the assistant, and the numbers |
+| `replay.py`, `analysis.py` | The data pack through the assistant and our list, and the numbers |
 
 ## The plan for RankRoute: 10 points
 
 | Picked | Points | Why |
 |---|---|---|
 | Answer and guide every new enquiry (built here) | 5 | 53% of students enquire when the centres are closed |
-| A call list that shows who to call next | 3 | Even in working hours, only 35% are called within an hour |
-| Pass on enquiries when a counsellor is away | 2 | 88 new students were given to Thomas after his last call. 84 were never called and none joined |
+| A call list that shows who to call next | 3 | Even in working hours, only 35% are called within an hour, and 154 students were never called |
+| Pass on enquiries when a counsellor is away | 2 | 88 new students were given to Thomas, who had left. 84 were never called and none joined |
 
 I built the first one because it helps the most students. It has to hand each student to somebody, so there is also a basic list and a basic check for absent counsellors. The full versions are the other 5 points.
 
@@ -77,22 +79,25 @@ I built the first one because it helps the most students. It has to hand each st
 2. **The chat never holds up a call.** The student is on a counsellor's list from the first second, even if they never reply. The data is about quick calls from people, so the assistant must not come in between.
 3. **One place sends every message RankRoute starts.** `_send_due()` in `desk.py` checks the limit of three, the night hours, STOP, and whether the student has already joined, just before sending.
 
-## What I assumed
+## RankRoute's answers, and what I did with them
 
-These are my five questions to RankRoute. I have not received the answers yet, so I continued with these assumptions.
-
-| Question | I assumed | If the answer is different |
+| I asked | RankRoute's answer | What I did |
 |---|---|---|
-| How soon were students called at ₹2 and ₹4 lakh? | Sooner than now, as each counsellor had fewer students | If not, late calls do not explain the fall and I must look again before RankRoute spends the points |
-| Are any calls or WhatsApp messages not recorded? | No, `calls.csv` has all of them | The waiting times change. Add those records and run `analysis.py` again |
-| Is a form the student's own message? | No. So our first reply counts as one of the three and waits for 8 am | Change `FORM_IS_A_MESSAGE` to `True` in `desk.py`. Both ways are tested |
-| Was Thomas away? Can another centre take over? | Yes, away. Students stay at the same centre | Use the "Mark as back" button. Sharing between centres would be a small change in `_pick_counsellor()` |
-| What are the approved fees, dates and other facts? | Nothing is approved except the January batch, which Sandhya mentions in the brief | Write the approved answers in `answers.json` and add their names in `test_only_approved_facts_are_in_the_file` |
+| How soon were students called at ₹2 and ₹4 lakh? | Not recorded | I still assume that they were called sooner, because each counsellor had 3 new enquiries a day and now has about 6. Nobody can check this. If it is wrong, late calls do not explain the whole fall, but in the latest four weeks early calls still did much better |
+| Are any calls or WhatsApp messages not recorded? | Assume that all calls are in the file, and that no WhatsApp was sent | No number changes. The counsellor time I assume is below |
+| Can we reply to a form at night? | Yes, if the student has just sent it. The reply is not one of the three | The first reply goes at once. Our reminder, "we tried to call you" and a counsellor's own message do count, and wait for 8 am |
+| Was Thomas away? Can another centre take over? | Thomas left on 9 November. A colleague at the same centre can take over | Thomas's students go to Bina and Gaurav. My suggestion about another centre is below |
+| What are the approved fees, dates and other facts? | No list yet. Use samples, marked clearly, in one place | Fees, batch dates, hostel and demo classes have samples in `answers.json`. I made them up, also the ₹50,000. The assistant always says "only a sample, not final", and the counsellor gets the question. For an approved answer, change the words, delete `"sample": true`, and update `test_only_approved_facts_and_marked_samples_are_in_the_file` |
+| (their extra note) | Most students wait many hours, and some are never called. The solution must deal with this | Every student gets a reply at once. On the counsellors' list, a first call now comes before a second try. The result is in [the four weeks of data](#what-the-four-weeks-of-data-show) |
+
+**Counsellor time.** The plan starts from today's work: about 8 calls and 24 minutes of talking a day for each counsellor. I assume 20 minutes more: one or two extra calls, and up to five written replies of about 3 minutes. They also have to open the list several times a day. Nobody has measured the rest of their day, so check this in the first week.
+
+**Another centre.** I suggest this only for Riverside, and only until somebody replaces Thomas. Riverside has two counsellors for 390 enquiries, while the other centres have three for about 420. A counsellor from another centre could call the Riverside students who have waited more than a day. I have not built this, because RankRoute should agree first.
 
 Other assumptions:
 
 - One student is one phone number and one first name. 74 phone numbers have two first names, and I treat them as brothers and sisters.
-- The limit of three messages is shared if a student enquires twice. This is stricter than the rule.
+- The limit of three messages is shared if a student enquires twice. This is stricter than the rule. A second form within a day gets no second automatic reply, but its question goes to the counsellor.
 - After STOP, a new form alone does not start contact again. The page tells the student to write "please call me" if they want us back.
 - "Please call after 6 pm" is the most common note (144 enquiries). I read it as a lasting wish, so after a missed call we try again after 6 pm the next working day.
 - "Don't call me today" and "don't call till Monday" move the call. "Don't call me" stops calls. If a "no" is hard to place, such as "don't call my father", we do not call until the counsellor has written, and then we wait a day for the answer. The counsellor's notes no longer say to speak to the father.
@@ -111,11 +116,13 @@ Other assumptions:
 |---|---|
 | A student in danger gets a sales reply, or nobody is told | `test_help_at_once_and_first_on_the_list`, `test_danger_written_on_the_form` |
 | They say it in words the assistant does not know | `test_words_it_does_not_know_still_get_a_safe_reply_and_a_person` |
-| It invents a fee or another fact | `test_it_never_invents_a_fact_and_a_person_gets_the_question`, `test_only_approved_facts_are_in_the_file` |
+| Some students are never called, while others are called again and again | `test_a_first_call_comes_before_a_second_try`, `test_the_same_calls_in_our_order_reach_more_students` |
+| It invents a fee or another fact | `test_it_never_invents_a_fact_and_a_person_gets_the_question`, `test_only_approved_facts_and_marked_samples_are_in_the_file` |
+| A parent takes a sample fee as the real one | `test_a_sample_is_never_final_and_a_person_gets_the_question` |
 | It promises a rank, takes money or pretends to be a person | `test_no_promises_no_payments_no_pretending` |
 | Messages or calls continue after STOP, or start again because of a repeated form | `test_stop_means_stop`, `test_asking_for_a_call_after_stop_brings_them_back` |
 | An ordinary question is taken as STOP and the student is lost | `test_an_ordinary_message_never_ends_the_conversation` |
-| Messages between 9 pm and 8 am | `test_a_night_enquiry_waits_for_8am`, `test_the_whole_data_pack` |
+| We start messages between 9 pm and 8 am | `test_a_night_enquiry_is_answered_at_night_but_our_own_messages_wait_for_8am`, `test_an_enquiry_that_reaches_us_late_at_night_waits_for_8am`, `test_the_whole_data_pack` |
 | More than three messages | `test_never_more_than_three_messages_even_if_they_enquire_again` |
 | Someone who asked us not to call is called | `test_do_not_call_is_kept_until_they_ask_for_a_call`, `test_a_no_we_cannot_place_stops_calls_until_a_person_has_asked` |
 | The wrong parent is called, or at the wrong time | `test_the_right_person_at_the_right_time`, `test_a_parent_they_no_longer_want_is_not_called`, `test_nobody_calls_before_the_time_they_chose`, `test_not_today_means_not_today`, `test_nobody_calls_when_the_centre_is_closed`, `test_a_time_when_nobody_works_is_not_promised` |
@@ -136,13 +143,24 @@ The whole journey, from the form to the counsellor's call, is `test_from_enquiry
 
 ## What the four weeks of data show
 
-All 2,336 students get a first reply. 1,808 of them (77%) get it at once. The other 528 enquired between 9 pm and 8 am and get it at 8 am. No message is started at night, and nobody gets more than three.
+All 2,336 students get a first reply at once, day or night. The assistant starts two messages at most, so one is left for the counsellor. It starts none at night.
 
-This shows that the assistant is quick and keeps the rules. It does not show that more students will join. Early calls and admissions go together in the data, but that is not proof. So I suggest a four-week test: MG Road, College Street and Ring Road use it, and the other three centres carry on as now. Both groups have the same joining rate today (10.8% of students).
+A reply is not a call. So `replay.py` also takes RankRoute's 3,523 calls, at the same times and by the same counsellors, and gives each one to the first student on our list:
+
+| | As it happened | In the order of our list |
+|---|---|---|
+| Called within an hour | 17% | 27% |
+| Called within an hour, if they enquired in working hours | 35% | 56% |
+| Never called, without those who said "do not call" | 146 | 21 |
+| Of these, at Riverside | 91 | 15 |
+
+With 8 more students who had said "do not call", the 146 are the 154 in the one page. This is an estimate, because each call keeps its real result (answered or not) but goes to another student.
+
+This shows that the assistant is quick and keeps the rules, and that the same calls can reach more students. It does not show that more students will join. Early calls and admissions go together in the data, but that is not proof. So I suggest a four-week test: MG Road, College Street and Ring Road use it, and the other three centres carry on as now. Both groups have the same joining rate today (10.8% of students).
 
 ## What I would do next
 
-1. Get the answers to the five questions and fill in `answers.json`.
+1. Get approved fees, dates and other facts, and replace the samples. No real student should see a sample.
 2. Decide who looks at urgent messages at night. Now they wait on the list until someone opens it.
 3. Run the four-week test before adding anything else.
 4. Each week, read the messages it did not understand and add those phrases.
@@ -152,6 +170,6 @@ Known limits:
 
 - **It cannot be trusted to recognise distress.** In a trial of ten sad messages that are not on its list, such as "I wish I was never born", it recognised none. So every message it does not understand gets the helpline number in the reply and goes near the top of a counsellor's list. A sad message that also has a word it knows, such as "fees", can still get an ordinary reply.
 - An everyday question with words it does not know, such as "Is there a swimming pool?", also gets the helpline number. This looks odd, but it is safer than missing a student in distress. Common ones, such as parking and library, are in `answers.json` and get a plain reply.
-- The list shows new enquiries before old ones, because quick calls work best. On a busy day the oldest stay at the bottom. The full call list (3 points in the plan) should solve this.
+- Among the students we have not called yet, the newest come first, because quick calls work best. So an old one can still be missed, like the 21 above. The full call list (3 points in the plan) should tell the centre head about anyone who has waited more than a day.
 - It does not understand unusual spellings or sarcasm. A few Hindi words work, but it replies in Hinglish.
 - On WhatsApp, a brother and sister would share one chat, so it would have to ask who is writing. Here each student has a separate page.

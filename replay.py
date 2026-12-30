@@ -4,18 +4,57 @@ Run:  python replay.py
 
 Students in the files never chat back, so this shows speed and safety. It cannot show extra admissions.
 """
-from datetime import datetime
+from datetime import datetime, timedelta
 from statistics import median
 
 from desk import HERE, MAX_STARTED, Desk, when
-from rules import is_quiet
+from rules import is_open, is_quiet
+
+END = datetime(2026, 12, 5, 19)
 
 
 def replay():
     desk = Desk()
     desk.connect(HERE / "data")
-    desk.advance(datetime(2026, 12, 5, 19))
+    desk.advance(END)
     return desk
+
+
+def replay_with_our_list():
+    """The same calls at the same times by the same counsellors, but each goes to the first student on our list."""
+    desk = Desk()
+    desk.connect(HERE / "data")
+    calls = [(at, row) for at, kind, row in desk.coming if kind == "call"]
+    desk.coming = [item for item in desk.coming if item[1] == "enquiry"]
+    for at, call in calls:
+        desk.advance(at)
+        centre = desk.one("SELECT centre FROM counsellors WHERE name = ?", call["counsellor"])["centre"]
+        students = [s for s in desk.list_for(centre) if not desk.why_not_call(s)]
+        own = [s for s in students if s["owner"] == call["counsellor"]]
+        if students:
+            desk._record_call((own or students)[0]["id"], call["counsellor"], call["result"])
+    desk.advance(END)
+    return desk
+
+
+def first_calls(desk):
+    """How soon students got a first call, and who was never called although we may call them."""
+    students = desk.all("SELECT s.centre, s.contact, min(e.created_at) AS enquired_at,"
+                        " (SELECT min(called_at) FROM calls WHERE student_id = s.id) AS called_at"
+                        " FROM students s JOIN enquiries e ON e.student_id = s.id GROUP BY s.id")
+    in_hours = [s for s in students if is_open(when(s["enquired_at"]))]
+
+    def soon(group):
+        return sum(bool(s["called_at"]) and when(s["called_at"]) - when(s["enquired_at"]) < timedelta(hours=1) for s in group) / len(group)
+
+    never = [s["centre"] for s in students if not s["called_at"] and s["contact"] == "call"]
+    return {
+        "calls made": desk.one("SELECT count(*) FROM calls")[0],
+        "called within an hour": f"{soon(students):.0%}",
+        "called within an hour, if they enquired in working hours": f"{soon(in_hours):.0%}",
+        "never called, without those who said do not call": len(never),
+        "of these, at Riverside": never.count("Riverside"),
+    }
 
 
 def results(desk):
@@ -42,5 +81,10 @@ def results(desk):
 
 
 if __name__ == "__main__":
-    for name, value in results(replay()).items():
+    real = replay()
+    for name, value in results(real).items():
         print(f"{name:<48} {value}")
+    print("\nThe same calls, as they were made and in the order of our list")
+    ours = first_calls(replay_with_our_list())
+    for name, value in first_calls(real).items():
+        print(f"{name:<58} {value:<8} {ours[name]}")

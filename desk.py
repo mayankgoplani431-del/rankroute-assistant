@@ -249,7 +249,7 @@ class Desk:
                 return
             at, s = when(m["due"]), self.student(m["student_id"])
             may_go_at_night = m["kind"] in ANSWERS_TO_A_FORM and self._just_wrote(s, at)
-            if self._why_not(s, m["kind"]):
+            if self.why_not_send(s, m["kind"]):
                 self.db.execute("DELETE FROM messages WHERE id = ?", (m["id"],))
             elif is_quiet(at) and not may_go_at_night:
                 self.db.execute("UPDATE messages SET due = ? WHERE id = ?", (stamp(next_allowed(at)), m["id"]))
@@ -265,7 +265,7 @@ class Desk:
         last = max(when(s["enquired_at"]), when(chat or s["enquired_at"]))
         return at - last < JUST_WROTE
 
-    def _why_not(self, s, kind):
+    def why_not_send(self, s, kind):
         """Why this message must not be sent, or "" if it may."""
         if s["stopped"]:
             return "The student asked us to stop"
@@ -481,6 +481,8 @@ class Desk:
             return "The student has already joined"
         if s["contact"] == "write":
             return "The student asked us not to call"
+        if s["status"] == "closed":
+            return "We have already spoken to them"
         if not is_open(self.now):
             return "The centre is closed"
         if s["hold"] == ASK_FIRST or self.contact_at(s) > self.now:
@@ -489,12 +491,21 @@ class Desk:
 
     def record_call(self, student_id, result):
         """A call from our screen. Calls in RankRoute's files have already happened, so they skip this check."""
-        reason = self.why_not_call(self.student(student_id))
-        if reason and result != "they_called":
+        s = self.student(student_id)
+        reason = self.why_not_call(s)
+        if result == "they_called":  # a student may call us at any time, but a second click is not a second call
+            reason = "This call is already in the list of calls" if self._just_spoke(s) else ""
+        if reason:
             raise ValueError(f"Not saved. {reason}")
-        self._record_call(student_id, self.student(student_id)["owner"], result)
+        self._record_call(student_id, s["owner"], result)
         self._send_due(self.now)
         self.db.commit()
+
+    def _just_spoke(self, s):
+        """True if we saved a talk with this student at this very moment, and nothing has reopened it since."""
+        return s["status"] == "closed" and bool(self.one(
+            "SELECT 1 FROM calls WHERE student_id = ? AND called_at = ? AND result IN ('connected', 'they_called')",
+            s["id"], stamp(self.now)))
 
     def _record_call(self, student_id, counsellor, result):
         if result not in ("connected", "they_called", "no_answer", "busy", "wrong_number"):
@@ -524,7 +535,7 @@ class Desk:
                 raise ValueError("Not sent. The student wrote more than an hour ago. Please answer after 8 am")
             self._log(student_id, "counsellor", text)
         else:
-            reason = self._why_not(s, "counsellor")
+            reason = self.why_not_send(s, "counsellor")
             if reason:
                 raise ValueError(f"Not sent. {reason}")
             self._queue(student_id, "counsellor", text, who="counsellor")

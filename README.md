@@ -129,6 +129,7 @@ Other assumptions:
 | Someone who asked us not to call is called | `test_do_not_call`, `test_do_not_call_is_kept_until_they_ask_for_a_call`, `test_a_no_we_cannot_place_stops_calls_until_a_person_has_asked` |
 | The wrong parent is called, or at the wrong time | `test_the_right_person_at_the_right_time`, `test_a_parent_they_no_longer_want_is_not_called`, `test_nobody_calls_before_the_time_they_chose`, `test_not_today_means_not_today`, `test_nobody_calls_when_the_centre_is_closed`, `test_a_time_when_nobody_works_is_not_promised`, `test_a_date_it_does_not_work_out_goes_to_a_person` |
 | Two counsellors call the same student | `test_a_second_enquiry_joins_the_first` |
+| One call is saved twice because of a second click | `test_one_call_is_saved_once` |
 | We call again and again after a missed call | `test_what_happens_after_each_call` |
 | One child's STOP also stops messages to the brother or sister | `test_a_brother_and_sister_on_one_phone_stay_separate` |
 | Students wait for a counsellor who is away | `test_marked_away`, `test_silent_for_four_working_days_while_colleagues_call`, `test_a_returning_student_does_not_go_to_someone_who_is_away` |

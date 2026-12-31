@@ -648,6 +648,21 @@ class CounsellorsList(DeskTest):
         self.enquire(desk, phone="0000000002")   # they ask again, and nobody has called since
         self.assertEqual(self.order(desk), [no_answer, never_called])
 
+    def test_one_call_is_saved_once(self):
+        """A second click on the button would make our call numbers look better than they are."""
+        desk = self.new_desk()
+        ria = self.enquire(desk)
+        desk.record_call(ria, "connected")
+        for result, reason in (("connected", "already spoken"), ("no_answer", "already spoken"), ("they_called", "already in the list")):
+            with self.assertRaisesRegex(ValueError, reason):
+                desk.record_call(ria, result)
+        self.assertEqual(len(desk.all("SELECT * FROM calls")), 1)
+        desk.advance(NOON + timedelta(hours=1))
+        desk.record_call(ria, "they_called")  # an hour later it is a new call
+        desk.student_says(ria, "please call me")
+        desk.record_call(ria, "connected")    # and after a new message we may call again
+        self.assertEqual(len(desk.all("SELECT * FROM calls")), 3)
+
     def test_what_happens_after_each_call(self):
         desk = self.new_desk()
         ria = self.enquire(desk)
@@ -907,6 +922,14 @@ class WholeJourney(DeskTest):
         self.post(ria + "/say", text="STOP")
         self.assertIn("We will not call or message this number", self.post("/enquiry", **self.form())[1])
         self.assertIn("Thank you. We have your enquiry", self.post(ria + "/say", text="please call me")[1])
+
+    def test_after_stop_the_page_says_a_waiting_message_will_not_go(self):
+        self.desk.advance(NIGHT)
+        ria, _ = self.post("/enquiry", **self.form())
+        self.assertIn("It will go Sat 28 Nov, 8:00 am", self.post(ria + "/reply", text="I can call you at 11")[1])
+        html = self.post(ria + "/say", text="STOP")[1]
+        self.assertIn("I can call you at 11<small>Will not be sent. The student asked us to stop", html)
+        self.assertNotIn("It will go", html)
 
     def test_mistakes_get_a_clear_reason_and_keep_what_was_typed(self):
         for path, form, reason in (("/enquiry", self.form(phone="123"), "must have 10 digits"), ("/enquiry", self.form(centre="Nowhere"), "no centre called"),
